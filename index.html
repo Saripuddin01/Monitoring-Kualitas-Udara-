@@ -1,0 +1,568 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1.0">
+    <title>EnviroCore — Dashboard v3.0</title>
+    <link href="https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Exo+2:wght@300;400;700;900&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --bg: #020810;
+            --glass: rgba(4, 12, 25, 0.9);
+            --border: rgba(0, 255, 220, 0.15);
+            --c-temp: #ff5533;
+            --c-hum: #00e5ff;
+            --c-smoke: #ffd600;
+            --c-dust: #bf00ff;
+            --text: #d0f0ff;
+            --muted: #3a5570;
+            --glow-temp: rgba(255, 85, 51, 0.4);
+            --glow-hum: rgba(0, 229, 255, 0.4);
+            --glow-smoke: rgba(255, 214, 0, 0.4);
+            --glow-dust: rgba(191, 0, 255, 0.4);
+        }
+
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+
+        body {
+            background: var(--bg);
+            color: var(--text);
+            font-family: 'Exo 2', sans-serif;
+            min-height: 100vh;
+            overflow-x: hidden;
+        }
+
+        /* ANIMATED BACKGROUND */
+        .bg-layer {
+            position: fixed; inset: 0; z-index: 0; overflow: hidden;
+        }
+        .bg-grid {
+            position: absolute; inset: 0; opacity: 0.07;
+            background-image:
+                linear-gradient(rgba(0,255,220,1) 1px, transparent 1px),
+                linear-gradient(90deg, rgba(0,255,220,1) 1px, transparent 1px);
+            background-size: 50px 50px;
+            animation: gridShift 20s linear infinite;
+        }
+        @keyframes gridShift {
+            0% { background-position: 0 0; }
+            100% { background-position: 50px 50px; }
+        }
+        .bg-glow {
+            position: absolute; border-radius: 50%; filter: blur(120px); opacity: 0.12;
+            animation: glowFloat 8s ease-in-out infinite;
+        }
+        .bg-glow-1 { width: 600px; height: 600px; background: var(--c-hum); top: -200px; left: -200px; animation-delay: 0s; }
+        .bg-glow-2 { width: 400px; height: 400px; background: var(--c-dust); bottom: -100px; right: -100px; animation-delay: -4s; }
+        @keyframes glowFloat {
+            0%, 100% { transform: translate(0, 0) scale(1); }
+            50% { transform: translate(30px, 20px) scale(1.1); }
+        }
+
+        /* SCAN LINE OVERLAY */
+        body::after {
+            content: "";
+            position: fixed; inset: 0; z-index: 999; pointer-events: none;
+            background: repeating-linear-gradient(0deg, transparent, transparent 2px, rgba(0,0,0,0.03) 2px, rgba(0,0,0,0.03) 4px);
+        }
+
+        .container { max-width: 1300px; margin: 0 auto; padding: 20px; position: relative; z-index: 1; }
+
+        /* HEADER */
+        header {
+            background: var(--glass); padding: 16px 24px;
+            border: 1px solid var(--border); border-radius: 12px;
+            display: flex; justify-content: space-between; align-items: center;
+            margin-bottom: 20px; backdrop-filter: blur(20px);
+            position: relative; overflow: hidden;
+        }
+        header::before {
+            content: ""; position: absolute; top: 0; left: 0; right: 0; height: 1px;
+            background: linear-gradient(90deg, transparent, var(--c-hum), transparent);
+            animation: scanH 3s linear infinite;
+        }
+        @keyframes scanH {
+            0% { transform: translateX(-100%); }
+            100% { transform: translateX(100%); }
+        }
+        .logo-box h1 {
+            font-family: 'Share Tech Mono'; font-size: 18px;
+            letter-spacing: 6px; color: var(--c-hum);
+            text-shadow: 0 0 20px var(--c-hum), 0 0 40px rgba(0,229,255,0.3);
+        }
+        .logo-sub { font-size: 10px; color: var(--muted); letter-spacing: 3px; margin-top: 2px; }
+
+        .status-pill {
+            background: rgba(0,0,0,0.5); padding: 7px 16px; border-radius: 30px;
+            border: 1px solid var(--border); display: flex; align-items: center; gap: 10px;
+            font-family: 'Share Tech Mono'; font-size: 10px;
+        }
+        #dot { width: 8px; height: 8px; border-radius: 50%; background: #ff3366; flex-shrink: 0; }
+        #dot.on { background: #00ff88; box-shadow: 0 0 12px #00ff88; animation: pulse 1.5s infinite; }
+        @keyframes pulse { 0%,100% { opacity:1; transform: scale(1); } 50% { opacity:0.5; transform: scale(0.8); } }
+
+        /* SENSOR GRID — 2 kolom default, 4 kolom di desktop */
+        .sensor-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;  /* 2 kolom mobile */
+            gap: 14px;
+            margin-bottom: 20px;
+        }
+        @media (min-width: 800px) {
+            .sensor-grid { grid-template-columns: repeat(4, 1fr); }
+        }
+
+        /* SENSOR CARD */
+        .sensor-card {
+            background: var(--glass);
+            border: 1px solid var(--border);
+            border-radius: 14px;
+            padding: 16px;
+            position: relative; overflow: hidden;
+            cursor: default;
+            transition: transform 0.3s cubic-bezier(0.175,0.885,0.32,1.275), box-shadow 0.3s;
+            animation: cardIn 0.6s ease-out both;
+        }
+        .sensor-card:nth-child(1) { animation-delay: 0.05s; }
+        .sensor-card:nth-child(2) { animation-delay: 0.12s; }
+        .sensor-card:nth-child(3) { animation-delay: 0.19s; }
+        .sensor-card:nth-child(4) { animation-delay: 0.26s; }
+        @keyframes cardIn {
+            from { opacity: 0; transform: translateY(20px) scale(0.95); }
+            to { opacity: 1; transform: translateY(0) scale(1); }
+        }
+        .sensor-card:hover { transform: translateY(-6px) scale(1.02); }
+
+        /* ANIMATED BORDER CORNER */
+        .sensor-card::before, .sensor-card::after {
+            content: ""; position: absolute; width: 16px; height: 16px;
+            transition: width 0.3s, height 0.3s;
+        }
+        .sensor-card::before { top: 0; left: 0; border-top: 2px solid currentColor; border-left: 2px solid currentColor; border-radius: 4px 0 0 0; }
+        .sensor-card::after { bottom: 0; right: 0; border-bottom: 2px solid currentColor; border-right: 2px solid currentColor; border-radius: 0 0 4px 0; }
+        .sensor-card:hover::before, .sensor-card:hover::after { width: 28px; height: 28px; }
+
+        .c-t { color: var(--c-temp); border-color: rgba(255, 85, 51, 0.25); }
+        .c-h { color: var(--c-hum); border-color: rgba(0, 229, 255, 0.25); }
+        .c-s { color: var(--c-smoke); border-color: rgba(255, 214, 0, 0.25); }
+        .c-d { color: var(--c-dust); border-color: rgba(191, 0, 255, 0.25); }
+
+        .c-t:hover { box-shadow: 0 8px 32px var(--glow-temp); }
+        .c-h:hover { box-shadow: 0 8px 32px var(--glow-hum); }
+        .c-s:hover { box-shadow: 0 8px 32px var(--glow-smoke); }
+        .c-d:hover { box-shadow: 0 8px 32px var(--glow-dust); }
+
+        /* Accent bar di atas card */
+        .card-accent {
+            position: absolute; top: 0; left: 0; right: 0; height: 2px;
+            border-radius: 14px 14px 0 0;
+        }
+        .c-t .card-accent { background: linear-gradient(90deg, transparent, var(--c-temp), transparent); }
+        .c-h .card-accent { background: linear-gradient(90deg, transparent, var(--c-hum), transparent); }
+        .c-s .card-accent { background: linear-gradient(90deg, transparent, var(--c-smoke), transparent); }
+        .c-d .card-accent { background: linear-gradient(90deg, transparent, var(--c-dust), transparent); }
+
+        .card-label {
+            font-family: 'Share Tech Mono'; font-size: 9px;
+            color: var(--muted); letter-spacing: 2px; text-transform: uppercase;
+            margin-bottom: 10px;
+        }
+
+        /* NILAI UTAMA */
+        .card-value-wrap { display: flex; align-items: baseline; gap: 4px; margin-bottom: 10px; }
+        .card-value {
+            font-family: 'Share Tech Mono'; font-size: 36px; line-height: 1;
+            text-shadow: 0 0 20px currentColor;
+            transition: text-shadow 0.3s;
+        }
+        @media (max-width: 400px) { .card-value { font-size: 28px; } }
+        .card-unit { font-size: 11px; color: var(--muted); }
+
+        /* GAUGE BAR */
+        .gauge-bar-wrap { margin-top: 8px; }
+        .gauge-bar-bg {
+            height: 4px; border-radius: 4px; background: rgba(255,255,255,0.07);
+            overflow: hidden; position: relative;
+        }
+        .gauge-bar-fill {
+            height: 100%; border-radius: 4px; width: 0%;
+            transition: width 1s cubic-bezier(0.4, 0, 0.2, 1);
+            position: relative;
+        }
+        .gauge-bar-fill::after {
+            content: ""; position: absolute; right: 0; top: -2px;
+            width: 8px; height: 8px; border-radius: 50%;
+            background: currentColor; box-shadow: 0 0 10px currentColor;
+        }
+        .c-t .gauge-bar-fill { background: linear-gradient(90deg, rgba(255,85,51,0.4), var(--c-temp)); color: var(--c-temp); }
+        .c-h .gauge-bar-fill { background: linear-gradient(90deg, rgba(0,229,255,0.4), var(--c-hum)); color: var(--c-hum); }
+        .c-s .gauge-bar-fill { background: linear-gradient(90deg, rgba(255,214,0,0.4), var(--c-smoke)); color: var(--c-smoke); }
+        .c-d .gauge-bar-fill { background: linear-gradient(90deg, rgba(191,0,255,0.4), var(--c-dust)); color: var(--c-dust); }
+
+        .card-status {
+            font-family: 'Share Tech Mono'; font-size: 9px;
+            margin-top: 6px; letter-spacing: 1.5px;
+            display: flex; align-items: center; gap: 5px;
+        }
+        .card-status::before {
+            content: ""; width: 5px; height: 5px; border-radius: 50%;
+            background: currentColor; display: inline-block;
+            animation: pulse 1.5s infinite;
+        }
+
+        /* GAUGE MELINGKAR UNTUK SUHU */
+        .circular-gauge {
+            position: relative; width: 80px; height: 80px;
+            margin: 4px auto 8px;
+        }
+        .circular-gauge svg { width: 100%; height: 100%; transform: rotate(-90deg); }
+        .circular-gauge circle { fill: none; stroke-width: 6; stroke-linecap: round; }
+        .gauge-bg-c { stroke: rgba(255, 85, 51, 0.12); }
+        .gauge-meter-c {
+            stroke: var(--c-temp);
+            stroke-dasharray: 188.4;
+            stroke-dashoffset: 188.4;
+            transition: stroke-dashoffset 1.2s cubic-bezier(0.4, 0, 0.2, 1);
+            filter: drop-shadow(0 0 6px var(--c-temp));
+        }
+        .gauge-inner {
+            position: absolute; inset: 0; display: flex; flex-direction: column;
+            justify-content: center; align-items: center;
+        }
+        .gauge-inner .card-value { font-size: 22px; }
+
+        /* MAIN LAYOUT */
+        .main-content {
+            display: grid;
+            grid-template-columns: 1fr;
+            gap: 16px;
+        }
+        @media (min-width: 800px) {
+            .main-content { grid-template-columns: 1.6fr 1fr; }
+        }
+
+        /* PANELS */
+        .panel {
+            background: var(--glass); border: 1px solid var(--border);
+            border-radius: 14px; padding: 20px; backdrop-filter: blur(15px);
+            position: relative; overflow: hidden;
+        }
+        .panel::before {
+            content: ""; position: absolute; top: 0; left: 0; right: 0; height: 1px;
+            background: linear-gradient(90deg, transparent, rgba(0,229,255,0.3), transparent);
+        }
+        .panel-header {
+            display: flex; justify-content: space-between; align-items: center;
+            margin-bottom: 18px; padding-bottom: 14px;
+            border-bottom: 1px solid var(--border);
+        }
+        .panel-title { font-family: 'Share Tech Mono'; font-size: 11px; letter-spacing: 3px; color: var(--text); }
+        .badge {
+            font-family: 'Share Tech Mono'; font-size: 9px; letter-spacing: 1px;
+            padding: 4px 10px; border-radius: 20px;
+            border: 1px solid var(--border); color: var(--muted);
+            display: flex; align-items: center; gap: 6px;
+        }
+        .badge-dot {
+            width: 5px; height: 5px; border-radius: 50%; background: #00ff88;
+            box-shadow: 0 0 8px #00ff88; animation: pulse 1.5s infinite;
+        }
+
+        canvas#mainChart { width: 100% !important; height: 250px !important; }
+
+        /* LOG TABLE */
+        .log-wrap { max-height: 250px; overflow-y: auto; }
+        .log-wrap::-webkit-scrollbar { width: 4px; }
+        .log-wrap::-webkit-scrollbar-track { background: transparent; }
+        .log-wrap::-webkit-scrollbar-thumb { background: var(--border); border-radius: 4px; }
+
+        table { width: 100%; border-collapse: collapse; }
+        th {
+            text-align: left; padding: 8px 10px;
+            font-family: 'Share Tech Mono'; font-size: 9px;
+            color: var(--muted); border-bottom: 1px solid var(--border);
+            letter-spacing: 1px;
+        }
+        td { padding: 8px 10px; font-size: 12px; font-family: 'Share Tech Mono'; border-bottom: 1px solid rgba(255,255,255,0.03); }
+
+        tr.log-new td { animation: rowIn 0.4s ease-out; }
+        @keyframes rowIn {
+            from { opacity: 0; background: rgba(0,229,255,0.08); }
+            to { opacity: 1; background: transparent; }
+        }
+
+        /* PARTICLES */
+        #particles { position: fixed; inset: 0; z-index: 0; pointer-events: none; }
+    </style>
+</head>
+<body>
+
+<div class="bg-layer">
+    <div class="bg-grid"></div>
+    <div class="bg-glow bg-glow-1"></div>
+    <div class="bg-glow bg-glow-2"></div>
+</div>
+<canvas id="particles"></canvas>
+
+<div class="container">
+    <header>
+        <div class="logo-box">
+            <h1>MONITORING<span style="opacity:0.5"></span></h1>
+            <div class="logo-sub">Udara di Dalam Ruangan</div>
+        </div>
+        <div class="status-pill">
+            <div id="dot"></div>
+            <span id="status-text">INIT...</span>
+        </div>
+    </header>
+
+    <!-- SENSOR GRID: 2 KOLOM DI MOBILE, 4 DI DESKTOP -->
+    <div class="sensor-grid">
+
+        <!-- TEMPERATURE -->
+        <div class="sensor-card c-t">
+            <div class="card-accent"></div>
+            <div class="card-label">Temperature</div>
+            <div class="circular-gauge">
+                <svg viewBox="0 0 80 80">
+                    <circle class="gauge-bg-c" cx="40" cy="40" r="30"></circle>
+                    <circle class="gauge-meter-c" id="temp-meter" cx="40" cy="40" r="30"></circle>
+                </svg>
+                <div class="gauge-inner">
+                    <span class="card-value" style="color:var(--c-temp)" id="val-temp">--</span>
+                    <span class="card-unit">°C</span>
+                </div>
+            </div>
+            <div class="gauge-bar-wrap">
+                <div class="gauge-bar-bg"><div class="gauge-bar-fill" id="bar-temp"></div></div>
+            </div>
+            <div class="card-status" style="color:var(--c-temp)" id="stat-temp">STABLE</div>
+        </div>
+
+        <!-- HUMIDITY -->
+        <div class="sensor-card c-h">
+            <div class="card-accent"></div>
+            <div class="card-label">Humidity</div>
+            <div class="card-value-wrap" style="margin-top: 12px;">
+                <span class="card-value" style="color:var(--c-hum)" id="val-hum">--</span>
+                <span class="card-unit">%</span>
+            </div>
+            <div class="gauge-bar-wrap" style="margin-top: 12px;">
+                <div class="gauge-bar-bg"><div class="gauge-bar-fill" id="bar-hum"></div></div>
+            </div>
+            <div class="card-status" style="color:var(--c-hum)" id="stat-hum">NORMAL</div>
+        </div>
+
+        <!-- SMOKE -->
+        <div class="sensor-card c-s">
+            <div class="card-accent"></div>
+            <div class="card-label">Air / Smoke</div>
+            <div class="card-value-wrap" style="margin-top: 12px;">
+                <span class="card-value" style="color:var(--c-smoke)" id="val-smoke">--</span>
+                <span class="card-unit">ppm</span>
+            </div>
+            <div class="gauge-bar-wrap" style="margin-top: 12px;">
+                <div class="gauge-bar-bg"><div class="gauge-bar-fill" id="bar-smoke"></div></div>
+            </div>
+            <div class="card-status" style="color:var(--c-smoke)" id="stat-smoke">CLEAN AIR</div>
+        </div>
+
+        <!-- DUST -->
+        <div class="sensor-card c-d">
+            <div class="card-accent"></div>
+            <div class="card-label">Dust PM2.5</div>
+            <div class="card-value-wrap" style="margin-top: 12px;">
+                <span class="card-value" style="color:var(--c-dust)" id="val-dust">--</span>
+                <span class="card-unit">µg/m³</span>
+            </div>
+            <div class="gauge-bar-wrap" style="margin-top: 12px;">
+                <div class="gauge-bar-bg"><div class="gauge-bar-fill" id="bar-dust"></div></div>
+            </div>
+            <div class="card-status" style="color:var(--c-dust)" id="stat-dust">OPTIMAL</div>
+        </div>
+
+    </div>
+
+    <!-- CHART + LOG -->
+    <div class="main-content">
+        <div class="panel">
+            <div class="panel-header">
+                <span class="panel-title">LIVE ANALYTICS TREND</span>
+                <div class="badge"><div class="badge-dot"></div> REAL-TIME</div>
+            </div>
+            <canvas id="mainChart"></canvas>
+        </div>
+
+        <div class="panel">
+            <div class="panel-header">
+                <span class="panel-title">SYSTEM LOGS</span>
+            </div>
+            <div class="log-wrap">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>TIME</th>
+                            <th style="color:var(--c-temp)">TEMP</th>
+                            <th style="color:var(--c-hum)">HUM</th>
+                            <th style="color:var(--c-smoke)">SMKE</th>
+                            <th style="color:var(--c-dust)">DUST</th>
+                        </tr>
+                    </thead>
+                    <tbody id="log-table">
+                        <tr><td colspan="5" style="text-align:center;color:var(--muted)">Waiting for handshake...</td></tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- FLOATING PARTICLES JS -->
+<script>
+    const canvas = document.getElementById('particles');
+    const pctx = canvas.getContext('2d');
+    canvas.width = window.innerWidth;
+    canvas.height = window.innerHeight;
+    window.addEventListener('resize', () => { canvas.width = window.innerWidth; canvas.height = window.innerHeight; });
+
+    const colors = ['rgba(0,229,255,', 'rgba(0,255,136,', 'rgba(191,0,255,'];
+    const particles = Array.from({ length: 40 }, () => ({
+        x: Math.random() * canvas.width,
+        y: Math.random() * canvas.height,
+        r: Math.random() * 1.5 + 0.3,
+        dx: (Math.random() - 0.5) * 0.3,
+        dy: -(Math.random() * 0.4 + 0.1),
+        alpha: Math.random() * 0.5 + 0.1,
+        color: colors[Math.floor(Math.random() * colors.length)]
+    }));
+
+    function animParticles() {
+        pctx.clearRect(0, 0, canvas.width, canvas.height);
+        for (const p of particles) {
+            pctx.beginPath();
+            pctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+            pctx.fillStyle = p.color + p.alpha + ')';
+            pctx.fill();
+            p.x += p.dx; p.y += p.dy;
+            if (p.y < -5) { p.y = canvas.height + 5; p.x = Math.random() * canvas.width; }
+        }
+        requestAnimationFrame(animParticles);
+    }
+    animParticles();
+</script>
+
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
+    import { getDatabase, ref, onValue } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-database.js";
+
+    const firebaseConfig = {
+        apiKey: "AIzaSyCd3gzFGI0_mYvRcujb4YioZLsCEpuv16k",
+        authDomain: "syarief-arieef.firebaseapp.com",
+        databaseURL: "https://syarief-arieef-default-rtdb.asia-southeast1.firebasedatabase.app",
+        projectId: "syarief-arieef",
+        storageBucket: "syarief-arieef.firebasestorage.app",
+        appId: "1:550191609238:web:930f5a91f1e88f56d659b7"
+    };
+
+    const app = initializeApp(firebaseConfig);
+    const db = getDatabase(app);
+
+    // CHART.JS
+    const ctx = document.getElementById('mainChart').getContext('2d');
+    const mainChart = new Chart(ctx, {
+        type: 'line',
+        data: {
+            labels: [],
+            datasets: [
+                { label: 'Temp (°C)', borderColor: '#ff5533', backgroundColor: 'rgba(255,85,51,0.08)', data: [], borderWidth: 1.5, tension: 0.5, pointRadius: 2, yAxisID: 'y' },
+                { label: 'Hum (%)',   borderColor: '#00e5ff', backgroundColor: 'rgba(0,229,255,0.08)', data: [], borderWidth: 1.5, tension: 0.5, pointRadius: 2, yAxisID: 'y' },
+                { label: 'Smoke (ppm)', borderColor: '#ffd600', backgroundColor: 'rgba(255,214,0,0.08)', data: [], borderWidth: 1.5, tension: 0.5, pointRadius: 2, borderDash: [4,4], yAxisID: 'y1' },
+                { label: 'Dust (µg)', borderColor: '#bf00ff', backgroundColor: 'rgba(191,0,255,0.08)', data: [], borderWidth: 1.5, tension: 0.5, pointRadius: 2, borderDash: [4,4], yAxisID: 'y1' }
+            ]
+        },
+        options: {
+            responsive: true, maintainAspectRatio: false, animation: { duration: 400 },
+            plugins: {
+                legend: {
+                    labels: { color: '#3a5570', font: { family: 'Share Tech Mono', size: 9 }, boxWidth: 12, padding: 12 }
+                }
+            },
+            scales: {
+                x: { grid: { color: 'rgba(255,255,255,0.04)' }, ticks: { color: '#3a5570', font: { family: 'Share Tech Mono', size: 8 } } },
+                y: { type: 'linear', position: 'left', grid: { color: 'rgba(255,255,255,0.04)' }, ticks: { color: '#3a5570', font: { family: 'Share Tech Mono', size: 9 } } },
+                y1: { type: 'linear', position: 'right', grid: { drawOnChartArea: false }, ticks: { color: '#3a5570', font: { family: 'Share Tech Mono', size: 9 } } }
+            }
+        }
+    });
+
+    // HELPER: animated bar fill
+    function setBar(id, pct) {
+        document.getElementById(id).style.width = Math.min(pct, 100) + '%';
+    }
+
+    onValue(ref(db, 'sensor'), (snapshot) => {
+        const data = snapshot.val();
+        if (!data) return;
+
+        document.getElementById('dot').className = 'on';
+        document.getElementById('status-text').textContent = 'ONLINE';
+
+        const t = data.temp || 0;
+        const h = data.hum || 0;
+        const s = data.smoke || 0;
+        const d = data.dust || 0;
+
+        // Values
+        document.getElementById('val-temp').textContent = t.toFixed(1);
+        document.getElementById('val-hum').textContent = h.toFixed(1);
+        document.getElementById('val-smoke').textContent = Math.round(s);
+        document.getElementById('val-dust').textContent = d.toFixed(1);
+
+        // Circular gauge (r=30, circumference=188.4)
+        const circ = 188.4;
+        const maxTemp = 50;
+        document.getElementById('temp-meter').style.strokeDashoffset = circ - (Math.min(t, maxTemp) / maxTemp) * circ;
+
+        // Bar gauges
+        setBar('bar-temp', (t / maxTemp) * 100);
+        setBar('bar-hum', h);
+        setBar('bar-smoke', (s / 500) * 100);
+        setBar('bar-dust', (d / 150) * 100);
+
+        // Status labels
+        document.getElementById('stat-temp').textContent = t > 38 ? 'HIGH TEMP' : t < 18 ? 'COLD' : 'STABLE';
+        document.getElementById('stat-hum').textContent = h > 80 ? 'HIGH HUMIDITY' : h < 30 ? 'DRY' : 'NORMAL';
+        document.getElementById('stat-smoke').textContent = s > 300 ? '⚠ SMOKE DETECTED' : 'CLEAN AIR';
+        document.getElementById('stat-dust').textContent = d > 75 ? 'POOR QUALITY' : 'GOOD QUALITY';
+
+        // Chart
+        const ts = new Date().toLocaleTimeString('id-ID', { hour12:false, hour:'2-digit', minute:'2-digit', second:'2-digit' });
+        mainChart.data.labels.push(ts);
+        mainChart.data.datasets[0].data.push(t);
+        mainChart.data.datasets[1].data.push(h);
+        mainChart.data.datasets[2].data.push(s);
+        mainChart.data.datasets[3].data.push(d);
+        if (mainChart.data.labels.length > 15) {
+            mainChart.data.labels.shift();
+            mainChart.data.datasets.forEach(ds => ds.data.shift());
+        }
+        mainChart.update('none');
+
+        // Log table
+        const logTable = document.getElementById('log-table');
+        if (logTable.rows[0]?.cells.length === 1) logTable.innerHTML = '';
+        const row = document.createElement('tr');
+        row.className = 'log-new';
+        row.innerHTML = `
+            <td>${ts}</td>
+            <td style="color:var(--c-temp)">${t.toFixed(1)}</td>
+            <td style="color:var(--c-hum)">${h.toFixed(1)}</td>
+            <td style="color:var(--c-smoke)">${Math.round(s)}</td>
+            <td style="color:var(--c-dust)">${d.toFixed(1)}</td>`;
+        logTable.insertBefore(row, logTable.firstChild);
+        if (logTable.rows.length > 10) logTable.deleteRow(logTable.rows.length - 1);
+    });
+</script>
+</body>
+</html>
